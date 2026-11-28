@@ -11,6 +11,7 @@ STATUS = "hide_comments.status"
 OVERRIDE = "hide_comments.enabled"
 LISTENER = "hide_comments.settings"
 _pending = {}
+_scan_cache = {}
 _active = False
 
 
@@ -45,13 +46,18 @@ def enabled(view):
     return bool(option(view, "enabled", False))
 
 
-def desired(view):
-    """Ask the syntax engine, not a regex, to identify comments."""
+def scan(view):
+    """Cache syntax-engine results until the buffer, syntax or options change."""
     selector = option(view, "comment_selector", "comment")
     if option(view, "include_docstrings", False):
         selector += ", string.quoted.docstring, comment.block.documentation"
-    raw = normalize(spans(view.find_by_selector(selector)))
     excluded = option(view, "exclude_selector", "comment.line.shebang")
+    merge_lines = option(view, "merge_comment_lines", True)
+    key = (view.change_count(), view.syntax().path, selector, excluded, merge_lines)
+    cached = _scan_cache.get(view.id())
+    if cached is not None and cached[0] == key:
+        return cached[1]
+    raw = normalize(spans(view.find_by_selector(selector)), merge_touching=True)
     if excluded:
         raw = without_overlap(raw, spans(view.find_by_selector(excluded)))
     result = []
@@ -62,7 +68,7 @@ def desired(view):
             b -= 1
         if b > a:
             result.append((a, b))
-    if option(view, "merge_comment_lines", True):
+    if merge_lines:
         merged = []
         for a, b in result:
             if merged:
@@ -79,6 +85,12 @@ def desired(view):
                     continue
             merged.append((a, b))
         result = merged
+    _scan_cache[view.id()] = (key, result)
+    return result
+
+
+def desired(view):
+    result = scan(view)
     if option(view, "auto_reveal_on_cursor", True):
         selected_lines = []
         for selection in view.sel():
@@ -94,6 +106,8 @@ def refresh(view, force_off=False):
     tracked = spans(view.get_regions(OWNED))
     current = spans(view.folded_regions())
     active = not force_off and eligible(view) and enabled(view)
+    if not active:
+        _scan_cache.pop(view.id(), None)
     target = desired(view) if active else []
     remove, keep, add = reconcile(current, tracked, target)
     if remove:
@@ -157,6 +171,7 @@ def plugin_unloaded():
     global _active
     _active = False
     _pending.clear()
+    _scan_cache.clear()
     preferences().clear_on_change(LISTENER)
     for view in all_views():
         refresh(view, force_off=True)
@@ -212,3 +227,4 @@ class HideCommentsEvents(sublime_plugin.EventListener):
 
     def on_close(self, view):
         _pending.pop(view.id(), None)
+        _scan_cache.pop(view.id(), None)
