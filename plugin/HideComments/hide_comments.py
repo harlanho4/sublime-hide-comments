@@ -3,7 +3,9 @@
 import sublime
 import sublime_plugin
 
+from . import scheme_renderer
 from .core.intervals import normalize, reconcile, without_overlap
+from .core.schemes import comment_selector
 
 SETTINGS = "HideComments.sublime-settings"
 OWNED = "hide_comments.owned.v1"
@@ -44,6 +46,11 @@ def eligible(view):
 
 def enabled(view):
     return bool(option(view, "enabled", False))
+
+
+def mode(view):
+    value = option(view, "mode", "invisible")
+    return value if value in ("invisible", "dim", "fold") else "invisible"
 
 
 def scan(view):
@@ -108,7 +115,8 @@ def refresh(view, force_off=False):
     active = not force_off and eligible(view) and enabled(view)
     if not active:
         _scan_cache.pop(view.id(), None)
-    target = desired(view) if active else []
+    selected_mode = mode(view) if active else None
+    target = desired(view) if selected_mode == "fold" else []
     remove, keep, add = reconcile(current, tracked, target)
     if remove:
         view.unfold(regions(remove))
@@ -124,8 +132,27 @@ def refresh(view, force_off=False):
         view.add_regions(OWNED, regions(sorted(owned)), "", "", sublime.HIDDEN)
     else:
         view.erase_regions(OWNED)
+    if selected_mode in ("invisible", "dim"):
+        try:
+            selector = comment_selector(
+                option(view, "comment_selector", "comment"),
+                option(view, "exclude_selector", "comment.line.shebang"),
+                option(view, "include_docstrings", False),
+            )
+            opacity = float(option(view, "dim_opacity", 0.15))
+            scheme_renderer.apply(view, selector, selected_mode, opacity)
+        except (OSError, ValueError, TypeError, RuntimeError) as exc:
+            scheme_renderer.restore(view)
+            view.set_status(STATUS, "Comments: color mode unavailable; try Fold")
+            print("HideComments:", exc)
+            return
+    else:
+        scheme_renderer.restore(view)
     if active and option(view, "show_status", True):
-        view.set_status(STATUS, "Comments: hidden ({})".format(len(owned)))
+        label = selected_mode
+        if selected_mode == "fold":
+            label += " ({})".format(len(owned))
+        view.set_status(STATUS, "Comments: " + label)
     else:
         view.erase_status(STATUS)
 
@@ -154,6 +181,7 @@ def all_views():
 
 
 def settings_changed():
+    scheme_renderer.invalidate()
     for view in all_views():
         schedule(view, 0)
 
@@ -164,6 +192,9 @@ def plugin_loaded():
     settings = preferences()
     settings.clear_on_change(LISTENER)
     settings.add_on_change(LISTENER, settings_changed)
+    global_settings = sublime.load_settings("Preferences.sublime-settings")
+    global_settings.clear_on_change(LISTENER)
+    global_settings.add_on_change(LISTENER, settings_changed)
     settings_changed()
 
 
@@ -173,6 +204,8 @@ def plugin_unloaded():
     _pending.clear()
     _scan_cache.clear()
     preferences().clear_on_change(LISTENER)
+    sublime.load_settings("Preferences.sublime-settings").clear_on_change(LISTENER)
+    scheme_renderer.invalidate()
     for view in all_views():
         refresh(view, force_off=True)
 
@@ -180,9 +213,13 @@ def plugin_unloaded():
 class HideCommentsCommand(sublime_plugin.TextCommand):
     """Set or toggle the current view's visibility override."""
 
-    def run(self, edit, action="toggle"):
-        if action == "reset":
+    def run(self, edit, action="toggle", display_mode=None):
+        if display_mode in ("invisible", "dim", "fold"):
+            self.view.settings().set("hide_comments.mode", display_mode)
+            self.view.settings().set(OVERRIDE, True)
+        elif action == "reset":
             self.view.settings().erase(OVERRIDE)
+            self.view.settings().erase("hide_comments.mode")
         elif action in ("toggle", "hide", "show"):
             value = not enabled(self.view) if action == "toggle" else action == "hide"
             self.view.settings().set(OVERRIDE, value)
@@ -191,7 +228,7 @@ class HideCommentsCommand(sublime_plugin.TextCommand):
         _pending.pop(self.view.id(), None)
         refresh(self.view)
 
-    def is_enabled(self, action="toggle"):
+    def is_enabled(self, action="toggle", display_mode=None):
         return eligible(self.view)
 
 
@@ -207,6 +244,7 @@ class HideCommentsGlobalCommand(sublime_plugin.WindowCommand):
         sublime.save_settings(SETTINGS)
         for view in all_views():
             view.settings().erase(OVERRIDE)
+            view.settings().erase("hide_comments.mode")
             schedule(view, 0)
 
 
@@ -218,11 +256,11 @@ class HideCommentsEvents(sublime_plugin.EventListener):
         schedule(view, 0)
 
     def on_modified(self, view):
-        if enabled(view) or view.get_regions(OWNED):
+        if (enabled(view) and mode(view) == "fold") or view.get_regions(OWNED):
             schedule(view)
 
     def on_selection_modified(self, view):
-        if enabled(view) and option(view, "auto_reveal_on_cursor", True):
+        if enabled(view) and mode(view) == "fold" and option(view, "auto_reveal_on_cursor", True):
             schedule(view)
 
     def on_close(self, view):

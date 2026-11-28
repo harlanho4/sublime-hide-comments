@@ -4,6 +4,10 @@ A lightweight, native comment visibility toggle for Sublime Text 4. No runtime d
 
 ## Features
 
+- Invisible mode (default when toggled): transparent comment foreground, no fold marker.
+- Dim mode: configurable opacity, preserving line layout.
+- Fold mode: native folding with optional cursor reveal.
+
 - Toggle, hide, or show comments without changing the buffer or undo history.
 - Language-aware detection through Sublime syntax scopes.
 - Single-line, inline, and block comments; optional grouping of adjacent standalone comments.
@@ -26,7 +30,7 @@ In Sublime, open Preferences > Browse Packages, go up one directory, and copy di
 
 ## Usage
 
-Command Palette: Hide Comments: Toggle, Hide, Show, Reset View Override, or Toggle Globally.
+Command Palette: Hide Comments: Toggle, Hide, Show, Invisible (No Fold Marker), Dim, Fold, Reset View Override, or Toggle Globally. Set mode to invisible, dim, or fold and dim_opacity to a number between 0 and 1.
 
 Default shortcut: Cmd+Option+/ (macOS), Ctrl+Alt+/ (Windows/Linux). The context menu also offers a toggle.
 
@@ -47,9 +51,9 @@ Python 3.14 is used for development; runtime source targets Python 3.8 syntax. u
 
 ## Limitations
 
-Native folding retains a fold marker. Single standalone comment lines retain one display line; contiguous comment lines can collapse to one marker. Sublime exposes no public API to remove arbitrary text from layout entirely. Existing or merged user folds are conservatively left intact, including when they contain comments. The plugin does not implement a color-scheme dim mode yet.
+Native folding retains a fold marker. Single standalone comment lines retain one display line; contiguous comment lines can collapse to one marker. Sublime exposes no public API to remove arbitrary text from layout entirely. Existing or merged user folds are conservatively left intact, including when they contain comments. Invisible and dim modes generate separate modern .sublime-color-scheme resources under Packages/User/HideCommentsGenerated; original resources are untouched. Legacy .tmTheme schemes currently require Fold mode. Invisible/dim preserve layout and do not reveal on cursor. Transparent foreground behavior, nested scope precedence, automatic appearance switching, and resource discovery timing require real-editor verification. Selection and theme-specific backgrounds may affect the visual result. Generated schemes are cached on disk; they can be removed after restoring normal visibility.
 
-Unit tests exercise interval reconciliation outside the editor. Real-editor validation, including fold tracking across edits and cloned views, is required before a stable release.
+Unit tests exercise interval reconciliation, scheme derivation and a simulated editor adapter outside the editor. Real-editor validation, including fold tracking across edits and cloned views, is required before a stable release.
 
 ## License
 

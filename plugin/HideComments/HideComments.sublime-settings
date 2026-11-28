@@ -10,5 +10,7 @@
     "excluded_syntaxes": [
         "Plain Text",
         "Markdown"
-    ]
+    ],
+    "mode": "invisible",
+    "dim_opacity": 0.15
 }

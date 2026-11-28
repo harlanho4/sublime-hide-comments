@@ -47,5 +47,26 @@
         "args": {
             "action": "show"
         }
+    },
+    {
+        "caption": "Hide Comments: Invisible (No Fold Marker)",
+        "command": "hide_comments",
+        "args": {
+            "display_mode": "invisible"
+        }
+    },
+    {
+        "caption": "Hide Comments: Dim",
+        "command": "hide_comments",
+        "args": {
+            "display_mode": "dim"
+        }
+    },
+    {
+        "caption": "Hide Comments: Fold",
+        "command": "hide_comments",
+        "args": {
+            "display_mode": "fold"
+        }
     }
 ]

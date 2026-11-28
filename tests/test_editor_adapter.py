@@ -29,7 +29,7 @@ class FakeView:
         self.comments = [Region(0, 6), Region(6, 12), Region(18, 27)]
         self.folds = []
         self.tracked = {}
-        self.prefs = {"hide_comments.enabled": True}
+        self.prefs = {"hide_comments.enabled": True, "hide_comments.mode": "fold"}
         self.selection = [Region(29, 29)]
         self.status = {}
         self.scans = 0
@@ -120,7 +120,9 @@ def plugin(monkeypatch):
     monkeypatch.setitem(sys.modules, "sublime", sublime)
     monkeypatch.setitem(sys.modules, "sublime_plugin", api)
     sys.modules.pop("HideComments.hide_comments", None)
+    sys.modules.pop("HideComments.scheme_renderer", None)
     module = importlib.import_module("HideComments.hide_comments")
+    monkeypatch.setattr(module.scheme_renderer, "restore", lambda view: None)
     yield module
     sys.modules.pop("HideComments.hide_comments", None)
 
