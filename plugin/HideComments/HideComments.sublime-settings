@@ -12,5 +12,8 @@
         "Markdown"
     ],
     "mode": "invisible",
-    "dim_opacity": 0.15
+    "dim_opacity": 0.15,
+    "auto_cleanup_cache": true,
+    "cache_retention_days": 7,
+    "cleanup_cache_on_unload": true
 }

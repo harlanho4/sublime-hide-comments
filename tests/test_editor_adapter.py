@@ -114,6 +114,7 @@ def plugin(monkeypatch):
     sublime.HIDDEN = 128
     sublime.load_settings = lambda _: {}
     api = ModuleType("sublime_plugin")
+    api.ApplicationCommand = type("ApplicationCommand", (), {})
     api.TextCommand = type("TextCommand", (), {})
     api.WindowCommand = type("WindowCommand", (), {})
     api.EventListener = type("EventListener", (), {})

@@ -68,5 +68,9 @@
         "args": {
             "display_mode": "fold"
         }
+    },
+    {
+        "caption": "Hide Comments: Clear Cache",
+        "command": "hide_comments_clear_cache"
     }
 ]

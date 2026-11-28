@@ -2,16 +2,69 @@
 
 import hashlib
 import json
+import os
+import time
 from pathlib import Path
 
 import sublime
 
+from .core.cache import PREFIX, collect, generated_name, protected_names
 from .core.schemes import derive_scheme, merge_schemes
 
 BACKUP = "hide_comments.scheme_backup"
 APPLIED = "hide_comments.scheme_applied"
-PREFIX = "HideComments-generated-"
 _cache = {}
+
+
+def cache_directory():
+    return Path(sublime.packages_path()) / "User" / "HideCommentsGenerated"
+
+
+def touch(value, force=False):
+    """Track last use without rewriting the scheme or touching unrelated files."""
+    name = generated_name(value)
+    if not name:
+        return
+    directory = cache_directory()
+    path = directory / name
+    try:
+        if directory.is_symlink() or path.is_symlink() or not path.is_file():
+            return
+        if force or time.time() - path.stat().st_mtime >= 3600:
+            os.utime(path, None)
+    except OSError:
+        # A failed timestamp update must not block the visibility command.
+        pass
+
+
+def references():
+    """Snapshot current editor references, including transient previews."""
+    values = []
+    keys = ("color_scheme", "light_color_scheme", "dark_color_scheme", APPLIED, BACKUP)
+    prefs = sublime.load_settings("Preferences.sublime-settings")
+    values.extend(prefs.get(key) for key in keys)
+    for window in sublime.windows():
+        values.append(window.project_data())
+        for view in window.views(include_transient=True):
+            if view.is_valid():
+                settings = view.settings()
+                values.extend(settings.get(key) for key in keys)
+    return protected_names(values)
+
+
+def cleanup(max_age_days=7):
+    """Run on the UI thread so local view changes cannot race the snapshot."""
+    try:
+        protected = references()
+        removed, errors = collect(cache_directory(), protected, max_age_days)
+    except (OSError, ValueError, TypeError, RuntimeError) as exc:
+        return [], [str(exc)]
+    if removed:
+        removed_set = set(removed)
+        for key, value in list(_cache.items()):
+            if value in removed_set:
+                _cache.pop(key, None)
+    return removed, errors
 
 
 def restore(view):
@@ -19,6 +72,7 @@ def restore(view):
     applied = settings.get(APPLIED)
     backup = settings.get(BACKUP)
     if applied and settings.get("color_scheme") == applied:
+        touch(applied, force=True)
         # Erase an inherited override so subsequent global changes still propagate.
         if backup and backup.get("inherited"):
             settings.erase("color_scheme")
@@ -91,24 +145,30 @@ def apply(view, selector, mode, opacity):
     resolved = resolve_auto(view, original)
     key = (resolved, selector, mode, opacity)
     name = _cache.get(key)
-    if not name:
+    if not name or not (cache_directory() / name).is_file():
         base = load_scheme(resolved)
         derived = derive_scheme(base, selector, mode, opacity, "Hide Comments")
         serialized = json.dumps(derived, ensure_ascii=False, sort_keys=True, indent=2)
         digest = hashlib.sha256(serialized.encode("utf-8")).hexdigest()[:20]
         name = PREFIX + digest + ".sublime-color-scheme"
-        directory = Path(sublime.packages_path()) / "User" / "HideCommentsGenerated"
+        directory = cache_directory()
+        if directory.is_symlink():
+            raise ValueError("Generated scheme directory must not be a symbolic link")
         directory.mkdir(parents=True, exist_ok=True)
         path = directory / name
+        if path.is_symlink():
+            raise ValueError("Generated scheme must not be a symbolic link")
         if not path.exists():
             temporary = path.with_suffix(".tmp")
             temporary.write_text(serialized + "\n", encoding="utf-8")
             temporary.replace(path)
         _cache[key] = name
     if current != name:
+        touch(current, force=True)
         settings.set(BACKUP, backup)
         settings.set(APPLIED, name)
         settings.set("color_scheme", name)
+    touch(name)
     return name
 
 

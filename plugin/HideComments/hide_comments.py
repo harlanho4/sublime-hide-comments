@@ -15,6 +15,7 @@ LISTENER = "hide_comments.settings"
 _pending = {}
 _scan_cache = {}
 _active = False
+_cleanup_token = None
 
 
 def preferences():
@@ -177,13 +178,45 @@ def schedule(view, delay=None):
 
 def all_views():
     for window in sublime.windows():
-        yield from window.views()
+        yield from window.views(include_transient=True)
 
 
 def settings_changed():
     scheme_renderer.invalidate()
     for view in all_views():
         schedule(view, 0)
+
+
+def collect_cache(manual=False, unload=False):
+    settings = preferences()
+    if not manual and not settings.get("auto_cleanup_cache", True):
+        return
+    try:
+        age = 0 if manual or unload else max(1, int(settings.get("cache_retention_days", 7)))
+    except (TypeError, ValueError, OverflowError):
+        age = 7
+    removed, errors = scheme_renderer.cleanup(age)
+    for error in errors:
+        print("HideComments cache:", error)
+    if manual:
+        message = "Hide Comments: removed {} unused cache file(s)".format(len(removed))
+        if errors:
+            message += "; {} error(s), see console".format(len(errors))
+        sublime.status_message(message)
+
+
+def start_cache_collection():
+    global _cleanup_token
+    token = object()
+    _cleanup_token = token
+
+    def run():
+        if _active and _cleanup_token is token:
+            collect_cache()
+            sublime.set_timeout(run, 24 * 60 * 60 * 1000)
+
+    # Give session restoration and initial view activation time to complete.
+    sublime.set_timeout(run, 5000)
 
 
 def plugin_loaded():
@@ -196,18 +229,30 @@ def plugin_loaded():
     global_settings.clear_on_change(LISTENER)
     global_settings.add_on_change(LISTENER, settings_changed)
     settings_changed()
+    start_cache_collection()
 
 
 def plugin_unloaded():
-    global _active
+    global _active, _cleanup_token
     _active = False
+    _cleanup_token = None
     _pending.clear()
     _scan_cache.clear()
     preferences().clear_on_change(LISTENER)
     sublime.load_settings("Preferences.sublime-settings").clear_on_change(LISTENER)
     scheme_renderer.invalidate()
-    for view in all_views():
-        refresh(view, force_off=True)
+    # During host shutdown there may be no usable window snapshot. Leave the
+    # disk cache intact in that case so restored sessions can still load it.
+    if sublime.windows():
+        for view in all_views():
+            refresh(view, force_off=True)
+        if preferences().get("cleanup_cache_on_unload", True):
+            collect_cache(unload=True)
+
+
+class HideCommentsClearCacheCommand(sublime_plugin.ApplicationCommand):
+    def run(self):
+        collect_cache(manual=True)
 
 
 class HideCommentsCommand(sublime_plugin.TextCommand):

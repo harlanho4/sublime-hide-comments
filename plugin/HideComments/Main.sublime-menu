@@ -21,6 +21,10 @@
                             {
                                 "caption": "Toggle Globally",
                                 "command": "hide_comments_global"
+                            },
+                            {
+                                "caption": "Clear Cache",
+                                "command": "hide_comments_clear_cache"
                             }
                         ]
                     }

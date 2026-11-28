@@ -38,6 +38,17 @@ Preferences > Package Settings > Hide Comments > Settings exposes configuration.
 
 The default exclusion preserves shebangs. Add syntax-specific selectors for pragmas or other comments that should stay visible. Docstring support depends on syntax scopes and is opt-in.
 
+## Generated scheme cache
+
+Generated schemes are content-addressed and reused under `Packages/User/HideCommentsGenerated/`. Showing comments restores the original scheme and keeps the cache for quick reuse. Last use is recorded via file modification times.
+
+- On startup (after a short grace period) and every 24 hours, unused cache files older than seven days are removed.
+- Run **Hide Comments: Clear Cache** to remove all currently unused generated schemes immediately. Active schemes are preserved.
+- On plugin unload, views are restored first, then unused cache files are removed when an editor window snapshot is available. On abnormal exit, the next startup handles cleanup.
+- Only regular files matching the plugin's exact generated filename format are eligible; unrelated files and symbolic links are skipped.
+
+Settings: `auto_cleanup_cache` (default true), `cache_retention_days` (default 7, minimum 1), and `cleanup_cache_on_unload` (default true). Manual cleanup works even when automatic cleanup is disabled. Protection covers live views in the current Sublime application instance, including transient previews, and known preference/project references. Separate simultaneous Sublime processes and closed external workspaces cannot be fully inspected.
+
 ## Development
 
 ```sh
@@ -51,7 +62,7 @@ Python 3.14 is used for development; runtime source targets Python 3.8 syntax. u
 
 ## Limitations
 
-Native folding retains a fold marker. Single standalone comment lines retain one display line; contiguous comment lines can collapse to one marker. Sublime exposes no public API to remove arbitrary text from layout entirely. Existing or merged user folds are conservatively left intact, including when they contain comments. Invisible and dim modes generate separate modern .sublime-color-scheme resources under Packages/User/HideCommentsGenerated; original resources are untouched. Legacy .tmTheme schemes currently require Fold mode. Invisible/dim preserve layout and do not reveal on cursor. Transparent foreground behavior, nested scope precedence, automatic appearance switching, and resource discovery timing require real-editor verification. Selection and theme-specific backgrounds may affect the visual result. Generated schemes are cached on disk; they can be removed after restoring normal visibility.
+Native folding retains a fold marker. Single standalone comment lines retain one display line; contiguous comment lines can collapse to one marker. Sublime exposes no public API to remove arbitrary text from layout entirely. Existing or merged user folds are conservatively left intact, including when they contain comments. Invisible and dim modes generate separate modern .sublime-color-scheme resources under Packages/User/HideCommentsGenerated; original resources are untouched. Legacy .tmTheme schemes currently require Fold mode. Invisible/dim preserve layout and do not reveal on cursor. Transparent foreground behavior, nested scope precedence, automatic appearance switching, and resource discovery timing require real-editor verification. Selection and theme-specific backgrounds may affect the visual result. Generated schemes are managed automatically as described above.
 
 Unit tests exercise interval reconciliation, scheme derivation and a simulated editor adapter outside the editor. Real-editor validation, including fold tracking across edits and cloned views, is required before a stable release.
 
