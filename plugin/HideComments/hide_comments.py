@@ -1,0 +1,214 @@
+"""Native, non-destructive comment folding for Sublime Text 4."""
+
+import sublime
+import sublime_plugin
+
+from .core.intervals import normalize, reconcile, without_overlap
+
+SETTINGS = "HideComments.sublime-settings"
+OWNED = "hide_comments.owned.v1"
+STATUS = "hide_comments.status"
+OVERRIDE = "hide_comments.enabled"
+LISTENER = "hide_comments.settings"
+_pending = {}
+_active = False
+
+
+def preferences():
+    return sublime.load_settings(SETTINGS)
+
+
+def option(view, key, default):
+    return view.settings().get("hide_comments." + key, preferences().get(key, default))
+
+
+def spans(regions):
+    return [(r.begin(), r.end()) for r in regions if not r.empty()]
+
+
+def regions(items):
+    return [sublime.Region(a, b) for a, b in items]
+
+
+def eligible(view):
+    if not view.is_valid() or view.is_loading() or view.is_scratch():
+        return False
+    if view.element() is not None:
+        return False
+    syntax = view.syntax()
+    return syntax is not None and syntax.name not in option(
+        view, "excluded_syntaxes", ["Plain Text", "Markdown"]
+    )
+
+
+def enabled(view):
+    return bool(option(view, "enabled", False))
+
+
+def desired(view):
+    """Ask the syntax engine, not a regex, to identify comments."""
+    selector = option(view, "comment_selector", "comment")
+    if option(view, "include_docstrings", False):
+        selector += ", string.quoted.docstring, comment.block.documentation"
+    raw = normalize(spans(view.find_by_selector(selector)))
+    excluded = option(view, "exclude_selector", "comment.line.shebang")
+    if excluded:
+        raw = without_overlap(raw, spans(view.find_by_selector(excluded)))
+    result = []
+    for a, b in raw:
+        # Syntaxes may include the final newline in line-comment scopes.
+        # Preserve that newline so an inline comment cannot join adjacent code.
+        while b > a and view.substr(b - 1) in ("\n", "\r"):
+            b -= 1
+        if b > a:
+            result.append((a, b))
+    if option(view, "merge_comment_lines", True):
+        merged = []
+        for a, b in result:
+            if merged:
+                previous_a, previous_b = merged[-1]
+                gap = view.substr(sublime.Region(previous_b, a))
+                # Merge consecutive standalone comment lines only.
+                if (
+                    gap.count("\n") == 1
+                    and not gap.strip()
+                    and not view.substr(sublime.Region(view.line(previous_a).begin(), previous_a)).strip()
+                    and not view.substr(sublime.Region(view.line(a).begin(), a)).strip()
+                ):
+                    merged[-1] = (previous_a, b)
+                    continue
+            merged.append((a, b))
+        result = merged
+    if option(view, "auto_reveal_on_cursor", True):
+        selected_lines = []
+        for selection in view.sel():
+            line = view.full_line(selection)
+            selected_lines.append((line.begin(), max(line.end(), line.begin() + 1)))
+        result = without_overlap(result, selected_lines)
+    return result
+
+
+def refresh(view, force_off=False):
+    if not view.is_valid():
+        return
+    tracked = spans(view.get_regions(OWNED))
+    current = spans(view.folded_regions())
+    active = not force_off and eligible(view) and enabled(view)
+    target = desired(view) if active else []
+    remove, keep, add = reconcile(current, tracked, target)
+    if remove:
+        view.unfold(regions(remove))
+    # Recheck after unfolding; avoid overlapping user folds.
+    actual = set(spans(view.folded_regions()))
+    kept = set(keep) & actual
+    add = without_overlap(add, actual)
+    if add:
+        view.fold(regions(add))
+    actual = set(spans(view.folded_regions()))
+    owned = (kept | set(add)) & actual
+    if owned:
+        view.add_regions(OWNED, regions(sorted(owned)), "", "", sublime.HIDDEN)
+    else:
+        view.erase_regions(OWNED)
+    if active and option(view, "show_status", True):
+        view.set_status(STATUS, "Comments: hidden ({})".format(len(owned)))
+    else:
+        view.erase_status(STATUS)
+
+
+def schedule(view, delay=None):
+    if not _active or not view.is_valid():
+        return
+    key = view.id()
+    token = object()
+    _pending[key] = token
+
+    def run():
+        if _pending.get(key) is token:
+            _pending.pop(key, None)
+            if _active and view.is_valid():
+                refresh(view)
+
+    if delay is None:
+        delay = max(0, min(2000, int(option(view, "debounce_ms", 180))))
+    sublime.set_timeout(run, delay)
+
+
+def all_views():
+    for window in sublime.windows():
+        yield from window.views()
+
+
+def settings_changed():
+    for view in all_views():
+        schedule(view, 0)
+
+
+def plugin_loaded():
+    global _active
+    _active = True
+    settings = preferences()
+    settings.clear_on_change(LISTENER)
+    settings.add_on_change(LISTENER, settings_changed)
+    settings_changed()
+
+
+def plugin_unloaded():
+    global _active
+    _active = False
+    _pending.clear()
+    preferences().clear_on_change(LISTENER)
+    for view in all_views():
+        refresh(view, force_off=True)
+
+
+class HideCommentsCommand(sublime_plugin.TextCommand):
+    """Set or toggle the current view's visibility override."""
+
+    def run(self, edit, action="toggle"):
+        if action == "reset":
+            self.view.settings().erase(OVERRIDE)
+        elif action in ("toggle", "hide", "show"):
+            value = not enabled(self.view) if action == "toggle" else action == "hide"
+            self.view.settings().set(OVERRIDE, value)
+        else:
+            return
+        _pending.pop(self.view.id(), None)
+        refresh(self.view)
+
+    def is_enabled(self, action="toggle"):
+        return eligible(self.view)
+
+
+class HideCommentsGlobalCommand(sublime_plugin.WindowCommand):
+    """Set the default for all views and clear per-view overrides."""
+
+    def run(self, action="toggle"):
+        settings = preferences()
+        if action not in ("toggle", "hide", "show"):
+            return
+        value = not settings.get("enabled", False) if action == "toggle" else action == "hide"
+        settings.set("enabled", value)
+        sublime.save_settings(SETTINGS)
+        for view in all_views():
+            view.settings().erase(OVERRIDE)
+            schedule(view, 0)
+
+
+class HideCommentsEvents(sublime_plugin.EventListener):
+    def on_load(self, view):
+        schedule(view, 0)
+
+    def on_activated(self, view):
+        schedule(view, 0)
+
+    def on_modified(self, view):
+        if enabled(view) or view.get_regions(OWNED):
+            schedule(view)
+
+    def on_selection_modified(self, view):
+        if enabled(view) and option(view, "auto_reveal_on_cursor", True):
+            schedule(view)
+
+    def on_close(self, view):
+        _pending.pop(view.id(), None)

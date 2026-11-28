@@ -1,0 +1,31 @@
+[
+    {
+        "caption": "Preferences",
+        "id": "preferences",
+        "children": [
+            {
+                "caption": "Package Settings",
+                "id": "package-settings",
+                "children": [
+                    {
+                        "caption": "Hide Comments",
+                        "children": [
+                            {
+                                "caption": "Settings",
+                                "command": "edit_settings",
+                                "args": {
+                                    "base_file": "${packages}/HideComments/HideComments.sublime-settings",
+                                    "default": "{}"
+                                }
+                            },
+                            {
+                                "caption": "Toggle Globally",
+                                "command": "hide_comments_global"
+                            }
+                        ]
+                    }
+                ]
+            }
+        ]
+    }
+]

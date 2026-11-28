@@ -1,0 +1,6 @@
+[
+    {
+        "caption": "Toggle Comment Visibility",
+        "command": "hide_comments"
+    }
+]

@@ -1,0 +1,14 @@
+{
+    "enabled": false,
+    "comment_selector": "comment",
+    "exclude_selector": "comment.line.shebang",
+    "include_docstrings": false,
+    "merge_comment_lines": true,
+    "auto_reveal_on_cursor": true,
+    "debounce_ms": 180,
+    "show_status": true,
+    "excluded_syntaxes": [
+        "Plain Text",
+        "Markdown"
+    ]
+}

@@ -1,0 +1,51 @@
+[
+    {
+        "caption": "Hide Comments: Toggle",
+        "command": "hide_comments",
+        "args": {
+            "action": "toggle"
+        }
+    },
+    {
+        "caption": "Hide Comments: Hide",
+        "command": "hide_comments",
+        "args": {
+            "action": "hide"
+        }
+    },
+    {
+        "caption": "Hide Comments: Show",
+        "command": "hide_comments",
+        "args": {
+            "action": "show"
+        }
+    },
+    {
+        "caption": "Hide Comments: Reset View Override",
+        "command": "hide_comments",
+        "args": {
+            "action": "reset"
+        }
+    },
+    {
+        "caption": "Hide Comments: Toggle Globally",
+        "command": "hide_comments_global",
+        "args": {
+            "action": "toggle"
+        }
+    },
+    {
+        "caption": "Hide Comments: Hide Globally",
+        "command": "hide_comments_global",
+        "args": {
+            "action": "hide"
+        }
+    },
+    {
+        "caption": "Hide Comments: Show Globally",
+        "command": "hide_comments_global",
+        "args": {
+            "action": "show"
+        }
+    }
+]
